@@ -791,4 +791,5 @@ pin` moves the adapters to it.
 
 ## License
 
-GPL-3.0; see [LICENSE](LICENSE).
+Apache-2.0; see [LICENSE](LICENSE). Copies and forks, changed or not, keep the
+license and [NOTICE](NOTICE), and changed files say that they were changed.
