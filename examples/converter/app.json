@@ -1,0 +1,5 @@
+{
+  "timeout": 30,
+  "retry": [1, 5, "1m"],
+  "upstream": "https://api.example.com/v1"
+}
