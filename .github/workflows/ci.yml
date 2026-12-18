@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # adapters build against this checkout of the core, also once they require a tag
+      - run: go work init . ./parser/cfgyaml ./parser/cfgtoml ./layer/cfgpflag ./layer/cfgurfave ./layer/cfgkong ./examples
+      - name: gofmt
+        run: test -z "$(gofmt -s -l .)" || { gofmt -s -l .; exit 1; }
+      - name: vet, staticcheck, test
+        run: |
+          for m in . parser/cfgyaml parser/cfgtoml layer/cfgpflag layer/cfgurfave layer/cfgkong examples; do
+            echo "== $m"
+            (cd "$m" &&
+              go vet -composites=false ./... &&
+              go run honnef.co/go/tools/cmd/staticcheck@latest ./... &&
+              go test -race ./...) || exit 1
+          done

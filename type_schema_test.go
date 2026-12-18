@@ -31,6 +31,7 @@ type schemaConfig struct {
 	HTTPPort   int  `cfg:",required"`
 	Hidden     bool `cfg:"-"`
 	NoEnv      int  `cfg:"no_env" env:"-"`
+	//lint:ignore U1000 the walk must skip it
 	unexported int
 }
 

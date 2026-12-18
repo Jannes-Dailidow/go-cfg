@@ -92,6 +92,7 @@ func (f File) parser() (Parser, error) {
 	return nil, fmt.Errorf("%s: no parser for %q", f.path, ext)
 }
 
+// Load reads the file; a missing or empty file is an empty layer.
 func (f File) Load(context.Context, *cfg.Schema) (map[string]any, error) {
 	return f.read()
 }

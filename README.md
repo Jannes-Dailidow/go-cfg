@@ -64,6 +64,7 @@ compiled and checked with the rest of the suite.
 - [Project layout](#project-layout)
 - [Releasing](#releasing)
 - [Known gaps](#known-gaps)
+- [License](#license)
 
 ## Layers
 
@@ -704,7 +705,12 @@ cobra never sees kong or toml in its `go.sum`. The cost is a release step per mo
 ```sh
 just check              # fmt, fix, vet, test in the core module
 just all check          # the same in every module, examples included
+just all lint           # staticcheck in every module
 ```
+
+CI (`.github/workflows/ci.yml`) runs gofmt, vet, staticcheck and `go test -race` in
+every module, with a `go.work` over the repository, so the adapters build against
+the core of the same commit.
 
 `vet` runs with `-composites=false`, because complete structs are written as
 positional literals on purpose. The race detector needs cgo. On a machine without it:
@@ -744,12 +750,18 @@ at the core with a `replace ../../` directive, so mount the repository root.
 ## Releasing
 
 Until the core is tagged, every adapter requires `github.com/jannes-dailidow/go-cfg
-v0.0.0` and replaces it with `../../`. Consumers ignore replace directives, so for a
-release:
+v0.0.0` and replaces it with `../../`. Consumers ignore replace directives, so a
+release goes in two steps:
 
-1. Tag the core, say `v0.1.0`.
-2. In each adapter, require `v0.1.0`, drop the `replace`, and run `go mod tidy`.
-3. Tag each adapter with its directory prefix: `parser/cfgyaml/v0.1.0` and so on.
+1. Tag the core and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+2. Once the proxy has it, `just pin v0.1.0` drops the `replace` in each adapter,
+   requires the tag and runs `go mod tidy`. Commit that, then tag each adapter
+   with its directory prefix (`parser/cfgyaml/v0.1.0`, `layer/cfgkong/v0.1.0` and
+   so on) and push the tags.
+
+`examples` is not published and keeps its `replace` directives, so it always runs
+against the code next to it. Later releases tag the core first again, and `just
+pin` moves the adapters to it.
 
 ## Known gaps
 
@@ -776,3 +788,7 @@ release:
   shows. An object a save changes is laid out again, so unusual padding inside it,
   like `{ "a" : 1 }`, becomes the file's usual spacing; its keys keep their
   spelling and everything untouched stays byte for byte.
+
+## License
+
+GPL-3.0; see [LICENSE](LICENSE).

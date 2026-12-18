@@ -1,6 +1,9 @@
 set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
 modules := ". parser/cfgyaml parser/cfgtoml layer/cfgpflag layer/cfgurfave layer/cfgkong examples"
+# the modules that are published apart from the core
+adapters := "parser/cfgyaml parser/cfgtoml layer/cfgpflag layer/cfgurfave layer/cfgkong"
+core := "github.com/jannes-dailidow/go-cfg"
 
 default:
     @just --list
@@ -29,5 +32,17 @@ all recipe:
 all recipe:
     for m in {{modules}}; do if [ -f "$m/go.mod" ]; then just -f '{{justfile()}}' -d "$m" {{recipe}} || exit 1; fi; done
 
+lint:
+    go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
 # what to run before a commit
 check: fmt fix vet test
+
+# point every adapter at a tagged core, once that tag is public
+[windows]
+pin version:
+    foreach ($m in '{{adapters}}'.Split(' ')) { Push-Location $m; go mod edit -dropreplace={{core}} -require={{core}}@{{version}}; $ok = $?; if ($ok) { $env:GOWORK = 'off'; go mod tidy; $ok = $? }; Pop-Location; if (-not $ok) { exit 1 } }
+
+[unix]
+pin version:
+    for m in {{adapters}}; do (cd "$m" && go mod edit -dropreplace={{core}} -require={{core}}@{{version}} && GOWORK=off go mod tidy) || exit 1; done
