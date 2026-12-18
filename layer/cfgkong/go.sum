@@ -6,3 +6,5 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUqJM=
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
+github.com/jannes-dailidow/go-cfg v0.1.0 h1:zelNUXy3++Kd9YX166Zpi8PFBtfWEwcb4A3m6ko9OD4=
+github.com/jannes-dailidow/go-cfg v0.1.0/go.mod h1:23VQU3OZHHFJvb0lSfcvZdRlar1VwFlE8wu5XN2wcM8=

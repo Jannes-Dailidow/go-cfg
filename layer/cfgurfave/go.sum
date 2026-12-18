@@ -1,3 +1,5 @@
+github.com/jannes-dailidow/go-cfg v0.1.0 h1:zelNUXy3++Kd9YX166Zpi8PFBtfWEwcb4A3m6ko9OD4=
+github.com/jannes-dailidow/go-cfg v0.1.0/go.mod h1:23VQU3OZHHFJvb0lSfcvZdRlar1VwFlE8wu5XN2wcM8=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/urfave/cli/v3 v3.15.2 h1:fF/lW0hE84/lkmMLTybIPj7RcGmlJ0zAkkw1UNBe02k=

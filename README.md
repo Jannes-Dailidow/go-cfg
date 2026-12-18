@@ -703,14 +703,17 @@ cobra never sees kong or toml in its `go.sum`. The cost is a release step per mo
 ## Testing
 
 ```sh
+just work               # once: a go.work, so the adapters use this checkout's core
 just check              # fmt, fix, vet, test in the core module
 just all check          # the same in every module, examples included
 just all lint           # staticcheck in every module
 ```
 
-CI (`.github/workflows/ci.yml`) runs gofmt, vet, staticcheck and `go test -race` in
-every module, with a `go.work` over the repository, so the adapters build against
-the core of the same commit.
+The adapters require the released core. Without a `go.work` (git ignores it), they
+build against that release, not against changes to the core next to them. CI
+(`.github/workflows/ci.yml`) creates one too and runs gofmt, vet, staticcheck and
+`go test -race` in every module, so the adapters build against the core of the same
+commit.
 
 `vet` runs with `-composites=false`, because complete structs are written as
 positional literals on purpose. The race detector needs cgo. On a machine without it:
@@ -719,8 +722,8 @@ positional literals on purpose. The race detector needs cgo. On a machine withou
 docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=1 golang:1.27 go test -race ./...
 ```
 
-Add `-w /src/parser/cfgyaml` and so on for the adapters. Each adapter module points
-at the core with a `replace ../../` directive, so mount the repository root.
+Add `-w /src/parser/cfgyaml` and so on for the adapters. Mount the repository root,
+so the container sees the `go.work` and the core next to them.
 
 ## Project layout
 
@@ -749,23 +752,20 @@ at the core with a `replace ../../` directive, so mount the repository root.
 
 ## Releasing
 
-Until the core is tagged, every adapter requires `github.com/jannes-dailidow/go-cfg
-v0.0.0` and replaces it with `../../`. Consumers ignore replace directives, so a
-release goes in two steps:
+Every adapter requires a released core, so a release goes in two steps:
 
-1. Tag the core and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-2. Once the proxy has it, `just pin v0.1.0` drops the `replace` in each adapter,
-   requires the tag and runs `go mod tidy`. Commit that, then tag each adapter
-   with its directory prefix (`parser/cfgyaml/v0.1.0`, `layer/cfgkong/v0.1.0` and
-   so on) and push the tags.
+1. Tag the core and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Once the proxy has it, `just pin v0.2.0` makes each adapter require it (dropping
+   any `replace`) and tidies every module. Commit that, then tag each adapter with
+   its directory prefix (`parser/cfgyaml/v0.2.0`, `layer/cfgkong/v0.2.0` and so on)
+   and push the tags.
 
-`examples` is not published and keeps its `replace` directives, so it always runs
-against the code next to it. Later releases tag the core first again, and `just
-pin` moves the adapters to it.
+An adapter that did not change may skip step 2's tag; it keeps working with a newer
+core as long as the core stays compatible. `examples` is not published and keeps
+its `replace` directives, so it always runs against the code next to it.
 
 ## Known gaps
 
-- **Not released yet.** The adapters still point at the core through `replace`.
 - **Whole-config validation does not run on `Set`.** A write passes its field's
   checks, but a rule spanning fields is only checked by the next `Load`.
 - **kong lists and maps are checked at load, not at parse.** Scalars fail the parse;

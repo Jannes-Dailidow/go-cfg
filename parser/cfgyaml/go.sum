@@ -1,2 +1,4 @@
+github.com/jannes-dailidow/go-cfg v0.1.0 h1:zelNUXy3++Kd9YX166Zpi8PFBtfWEwcb4A3m6ko9OD4=
+github.com/jannes-dailidow/go-cfg v0.1.0/go.mod h1:23VQU3OZHHFJvb0lSfcvZdRlar1VwFlE8wu5XN2wcM8=
 go.yaml.in/yaml/v4 v4.0.0 h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=
 go.yaml.in/yaml/v4 v4.0.0/go.mod h1:aZqd9kCMsGL7AuUv/m/PvWLdg5sjJsZ4oHDEnfPPfY0=
