@@ -4,8 +4,9 @@
 //
 //	s, err := b.Schema()
 //	err = cfgflag.Define(flag.CommandLine, s) // two keys on one name fail here
+//	flag.Usage = func() { cfgflag.PrintDefaults(flag.CommandLine) }
 //	flag.Parse()
 //	r, err := b.Layer("flags", cfgflag.New(flag.CommandLine)).Load(ctx)
 //
-// [Value] is the flag value other CLI adapters build on.
+// [Value] and [Help] are what other CLI adapters build on.
 package cfgflag

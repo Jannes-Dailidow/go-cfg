@@ -12,6 +12,8 @@ type Converter struct {
 	typ   reflect.Type
 	scan  func(dst reflect.Value, plain any) error
 	value func(v reflect.Value) (any, error)
+	// one and many are what help calls a value and a list, "" for unnamed.
+	one, many string
 }
 
 // NewConverter returns a [Converter] for V. scan gets what a layer holds for a V,
@@ -23,7 +25,7 @@ type Converter struct {
 //	cfg.NewConverter(parseSeconds, func(d time.Duration) (any, error) { return d.String(), nil })
 func NewConverter[V any](scan func(plain any) (V, error), value func(V) (any, error)) Converter {
 	if scan == nil || value == nil {
-		return Converter{reflect.TypeFor[V](), nil, nil}
+		return Converter{reflect.TypeFor[V](), nil, nil, "", ""}
 	}
 	return Converter{
 		reflect.TypeFor[V](),
@@ -38,7 +40,16 @@ func NewConverter[V any](scan func(plain any) (V, error), value func(V) (any, er
 		func(v reflect.Value) (any, error) {
 			return value(v.Interface().(V))
 		},
+		"",
+		"",
 	}
+}
+
+// Named sets what help calls one value of the converted type and a list of them,
+// like "url" and "urls". Each left empty is unnamed: "value" or "values".
+func (cv Converter) Named(one, many string) Converter {
+	cv.one, cv.many = one, many
+	return cv
 }
 
 // Convert adds converters, which win over every built-in conversion of their type,

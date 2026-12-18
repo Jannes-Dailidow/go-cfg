@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // Peek returns the value of the field p points to, where p lies in a handle of T
@@ -43,7 +44,7 @@ func (b Builder[T]) peek(ctx context.Context, s *Schema, k Key) (reflect.Value, 
 			continue
 		}
 		for _, err := range bad {
-			if le, ok := errors.AsType[*LayerError](err); ok && le.Path == k.Path {
+			if le, ok := errors.AsType[*LayerError](err); ok && (le.Path == k.Path || strings.HasPrefix(k.Path, le.Path+".")) {
 				errs = append(errs, err)
 			}
 		}

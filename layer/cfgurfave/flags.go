@@ -9,9 +9,9 @@ import (
 )
 
 // Flags returns a flag for every key of s that has one, named as
-// [cfgflag.Flags] says, for a command's Flags. Help shows each key's default. A
-// list key takes the flag repeatedly or comma separated. Values are checked as
-// they are parsed.
+// [cfgflag.Flags] says, for a command's Flags. Help shows each key's default and
+// choices. A list key takes the flag repeatedly or comma separated. Values are
+// checked as they are parsed.
 func Flags(s *cfg.Schema, opts ...cfgflag.Option) ([]cli.Flag, error) {
 	flags, err := cfgflag.Flags(s, opts...)
 	if err != nil {
@@ -26,10 +26,11 @@ func Flags(s *cfg.Schema, opts ...cfgflag.Option) ([]cli.Flag, error) {
 		k := f.Key
 		if k.IsBool() {
 			def, _ := k.Default.(bool)
-			out = append(out, &cli.BoolFlag{Name: f.Name, Aliases: aliases, Usage: k.Usage, Value: def})
+			check := func(b bool) error { _, err := k.Parse(b); return err }
+			out = append(out, &cli.BoolFlag{Name: f.Name, Aliases: aliases, Usage: cfgflag.Help(k), Value: def, Validator: check})
 			continue
 		}
-		out = append(out, &cli.GenericFlag{Name: f.Name, Aliases: aliases, Usage: k.Usage, Value: cfgflag.NewValue(k)})
+		out = append(out, &cli.GenericFlag{Name: f.Name, Aliases: aliases, Usage: cfgflag.Help(k), Value: cfgflag.NewValue(k)})
 	}
 	return out, nil
 }

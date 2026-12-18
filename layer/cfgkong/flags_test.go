@@ -60,6 +60,30 @@ func TestOptionsAddFlagsWithShortsUsageAndDefaults(t *testing.T) {
 	}
 }
 
+func TestOptionsShowTheTypeOfAFlagWithoutDefault(t *testing.T) {
+	s, _ := cfg.New[config]().Schema()
+	var help strings.Builder
+	var c cli
+	k, err := kong.New(&c, Options(s), kong.Writers(&help, io.Discard), kong.Exit(func(int) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = k.Parse([]string{"--help"})
+	if !strings.Contains(help.String(), "--port=INT") || !strings.Contains(help.String(), "--tags=STRING,...") {
+		t.Errorf("help lacks the type:\n%s", help.String())
+	}
+	s, _ = cfg.New[config]().Defaults(config{"", 0, false, []string{"x", "y"}, nil, ""}).Schema()
+	help.Reset()
+	k, err = kong.New(&c, Options(s), kong.Writers(&help, io.Discard), kong.Exit(func(int) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = k.Parse([]string{"--help"})
+	if !strings.Contains(help.String(), "--tags=x,y") || strings.Contains(help.String(), "STRING,...") {
+		t.Errorf("a list default is not shown:\n%s", help.String())
+	}
+}
+
 func TestOnlySetFlagsOverrideLowerLayers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "c.json")
 	if err := os.WriteFile(path, []byte(`{"log_level": "warn", "port": 1, "theme": "dark"}`), 0o600); err != nil {

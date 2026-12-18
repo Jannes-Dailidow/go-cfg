@@ -3,9 +3,7 @@ package cfgpflag
 import (
 	"context"
 	"errors"
-	"reflect"
 	"strings"
-	"time"
 
 	cfg "github.com/jannes-dailidow/go-cfg"
 	"github.com/jannes-dailidow/go-cfg/layer/cfgflag"
@@ -13,7 +11,7 @@ import (
 )
 
 // Define adds a flag to fs for every key of s that has one, named as
-// [cfgflag.Flags] says, with its short name and usage. Help shows each key's
+// [cfgflag.Flags] says, with its short name, usage and choices. Help shows each key's
 // default. A list key takes the flag repeatedly or comma separated. Values are
 // checked as they are parsed. It adds nothing when the names clash.
 func Define(fs *pflag.FlagSet, s *cfg.Schema, opts ...cfgflag.Option) error {
@@ -27,7 +25,7 @@ func Define(fs *pflag.FlagSet, s *cfg.Schema, opts ...cfgflag.Option) error {
 			short = string(f.Short)
 		}
 		v := value{cfgflag.NewValue(f.Key)}
-		fl := fs.VarPF(v, f.Name, short, f.Key.Usage)
+		fl := fs.VarPF(v, f.Name, short, cfgflag.Help(f.Key))
 		if v.IsBoolFlag() {
 			fl.NoOptDefVal = "true"
 		}
@@ -44,28 +42,7 @@ var _ pflag.Value = value{}
 
 // Type names the value in help.
 func (v value) Type() string {
-	k := v.Key()
-	t := k.Type
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	switch {
-	case k.IsBool():
-		return "bool"
-	case t == reflect.TypeFor[time.Duration]():
-		return "duration"
-	case k.IsList():
-		return "strings"
-	case k.IsMap():
-		return "key=value"
-	}
-	switch t.Kind() {
-	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
-		return t.Kind().String()
-	}
-	return "value"
+	return v.Key().TypeName()
 }
 
 // New returns the layer of the flags of a parsed fs that were changed on the

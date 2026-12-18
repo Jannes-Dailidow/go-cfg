@@ -5,7 +5,7 @@
 //	go run . -p 9000 -tags a,b
 //	APP_DATABASE_DSN=postgres://x go run .
 //	go run . -log-level loud      # rejected while parsing
-//	go run . -theme light -save   # writes theme to the local layer
+//	go run . -theme light -save   # writes theme to a file in the temp dir
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	cfg "github.com/jannes-dailidow/go-cfg"
@@ -62,8 +63,9 @@ type Config struct {
 var C = cfg.Fields[Config]()
 
 func main() {
-	save := flag.Bool("save", false, "write -theme to the local layer")
+	save := flag.Bool("save", false, "write -theme to the saved layer")
 
+	saved := filepath.Join(os.TempDir(), "go-cfg-basic.json")
 	b := cfg.New[Config]().
 		// bottom layer: non-zero fields only
 		Defaults(Config{LogLevel: "info", DB: Database{Type: "sqlite", DSN: "./app.db", Pool: 4}, Port: 8080, Timeout: 30 * time.Second}).
@@ -82,7 +84,9 @@ func main() {
 		// layers, lowest first, each under a name; missing files are empty layers
 		Layer("system", cfgfile.New(cfgfile.InDir(cfgfile.SystemDir("go-cfg-basic"), "config.json"), cfgjson.Parser)).
 		Layer("user", cfgfile.New(cfgfile.InDir(cfgfile.UserDir("go-cfg-basic"), "config.json"), cfgjson.Parser)).
-		Layer("local", cfgfile.New("app.json", cfgjson.Parser), cfg.Writable()).
+		Layer("local", cfgfile.New("app.json", cfgjson.Parser)).
+		// writable, and outside the repo, so -save leaves app.json alone
+		Layer("saved", cfgfile.New(saved, cfgjson.Parser), cfg.Writable()).
 		Layer("env", cfgenv.New("APP"))
 
 	// the schema needs no I/O, so flags exist before parsing
@@ -93,6 +97,7 @@ func main() {
 	if err := cfgflag.Define(flag.CommandLine, s); err != nil {
 		log.Fatal(err)
 	}
+	flag.Usage = func() { cfgflag.PrintDefaults(flag.CommandLine) }
 	flag.Parse()
 
 	r, err := b.Layer("flags", cfgflag.New(flag.CommandLine)).Load(context.Background())
@@ -113,8 +118,8 @@ func main() {
 	_ = r.Explain(os.Stdout)
 
 	if *save {
-		// typed write through the handle; only the local layer takes it
-		if err := r.Set("local", &C.Theme, c.Theme); err != nil {
+		// typed write through the handle; only the saved layer takes it
+		if err := r.Set("saved", &C.Theme, c.Theme); err != nil {
 			log.Fatal(err)
 		}
 		if err := r.Set("env", &C.Theme, c.Theme); errors.Is(err, cfg.ErrReadOnly) {
@@ -123,6 +128,6 @@ func main() {
 		if err := r.Save(context.Background()); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("saved theme to app.json")
+		fmt.Println("saved theme to", saved)
 	}
 }

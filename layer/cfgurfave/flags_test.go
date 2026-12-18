@@ -2,6 +2,7 @@ package cfgurfave
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -59,14 +60,15 @@ func run(t *testing.T, b cfg.Builder[config], args []string, extra ...cli.Flag) 
 	return r, err
 }
 
-func TestFlagsShowShortsUsageAndDefaults(t *testing.T) {
-	s, _ := cfg.New[config]().Defaults(def).Schema()
+func TestFlagsShowShortsUsageChoicesAndDefaults(t *testing.T) {
+	C := cfg.Fields[config]()
+	s, _ := cfg.New[config]().Defaults(def).Define(cfg.Field(&C.LogLevel).OneOf("debug", "info")).Schema()
 	var help strings.Builder
 	cmd := &cli.Command{Name: "app", Flags: mustFlags(t, s), Writer: &help}
 	if err := cmd.Run(t.Context(), []string{"app", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--log-level", "-l", "log level", "(default: info)", "8080"} {
+	for _, want := range []string{"--log-level", "-l", "log level (one of: debug, info)", "(default: info)", "8080"} {
 		if !strings.Contains(help.String(), want) {
 			t.Errorf("help lacks %q:\n%s", want, help.String())
 		}
@@ -95,6 +97,20 @@ func TestOnlySetFlagsOverrideLowerLayers(t *testing.T) {
 func TestBadValuesFailWhileParsing(t *testing.T) {
 	if _, err := run(t, cfg.New[config](), []string{"--port", "x"}); err == nil {
 		t.Fatal("bad int accepted")
+	}
+}
+
+func TestBoolChecksFailWhileParsing(t *testing.T) {
+	C := cfg.Fields[config]()
+	b := cfg.New[config]().Define(cfg.Field(&C.Verbose).Check(func(v bool) error {
+		if v {
+			return errors.New("no verbose here")
+		}
+		return nil
+	}))
+	r, err := run(t, b, []string{"--verbose"})
+	if err == nil || r != nil {
+		t.Fatalf("check ran at load, not while parsing: %v", err)
 	}
 }
 

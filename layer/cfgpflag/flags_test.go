@@ -41,7 +41,8 @@ func newFlags(t *testing.T, s *cfg.Schema) *pflag.FlagSet {
 }
 
 func TestDefineBeforeLoadShowsNamesShortsUsageAndDefaults(t *testing.T) {
-	s, err := cfg.New[config]().Defaults(def).Schema()
+	C := cfg.Fields[config]()
+	s, err := cfg.New[config]().Defaults(def).Define(cfg.Field(&C.LogLevel).OneOf("debug", "info")).Schema()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestDefineBeforeLoadShowsNamesShortsUsageAndDefaults(t *testing.T) {
 	if fs.Lookup("secret") != nil {
 		t.Error(`flag:"-" got a flag`)
 	}
-	if !strings.Contains(fs.FlagUsages(), "log level") {
+	if !strings.Contains(fs.FlagUsages(), "log level (one of: debug, info)") {
 		t.Error(fs.FlagUsages())
 	}
 }

@@ -53,9 +53,9 @@ func (l layer) Load(_ context.Context, s *cfg.Schema) (map[string]any, error) {
 }
 
 // Define adds a flag to fs for every key of s that has one, with its short name as
-// a second flag. Help shows each field's default. A list field takes the flag
-// repeatedly or comma separated. Values are checked as they are parsed. It adds
-// nothing when [Flags] fails.
+// a second flag. Help shows each field's default; [PrintDefaults] shows types and
+// choices too. A list field takes the flag repeatedly or comma separated. Values
+// are checked as they are parsed. It adds nothing when [Flags] fails.
 func Define(fs *flag.FlagSet, s *cfg.Schema, opts ...Option) error {
 	flags, err := Flags(s, opts...)
 	if err != nil {
@@ -63,9 +63,9 @@ func Define(fs *flag.FlagSet, s *cfg.Schema, opts ...Option) error {
 	}
 	for _, f := range flags {
 		v := NewValue(f.Key)
-		fs.Var(v, f.Name, f.Key.Usage)
+		fs.Var(v, f.Name, Help(f.Key))
 		if f.Short != 0 {
-			fs.Var(v, string(f.Short), f.Key.Usage)
+			fs.Var(v, string(f.Short), Help(f.Key))
 		}
 	}
 	return nil

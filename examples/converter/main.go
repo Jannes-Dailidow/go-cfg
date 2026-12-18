@@ -45,7 +45,7 @@ var seconds = cfg.NewConverter(func(plain any) (time.Duration, error) {
 	return 0, fmt.Errorf("want seconds or a duration, got %T", plain)
 }, func(d time.Duration) (any, error) {
 	return d.String(), nil
-})
+}).Named("seconds", "seconds")
 
 // urls reads a URL from text; the pointer field gets it through the element type.
 var urls = cfg.NewConverter(func(plain any) (url.URL, error) {
@@ -60,7 +60,7 @@ var urls = cfg.NewConverter(func(plain any) (url.URL, error) {
 	return *u, nil
 }, func(u url.URL) (any, error) {
 	return u.String(), nil
-})
+}).Named("url", "urls")
 
 func main() {
 	b := cfg.New[Config]().
@@ -76,6 +76,7 @@ func main() {
 	if err := cfgflag.Define(flag.CommandLine, s); err != nil {
 		log.Fatal(err)
 	}
+	flag.Usage = func() { cfgflag.PrintDefaults(flag.CommandLine) }
 	flag.Parse()
 
 	r, err := b.Layer("flags", cfgflag.New(flag.CommandLine)).Load(context.Background())

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -59,6 +60,70 @@ func (k Key) IsList() bool {
 func (k Key) IsMap() bool {
 	t := k.elem()
 	return t.Kind() == reflect.Map && !k.conv.isText(t)
+}
+
+// TypeName names what the key takes, for help: "int", "duration", "bool",
+// "key=value" for a map, "ints" for a list of ints, a converter's names from
+// [Converter.Named], or "value" and "values" for other types read as one value.
+func (k Key) TypeName() string {
+	switch {
+	case k.IsBool():
+		return "bool"
+	case k.IsMap():
+		return "key=value"
+	case k.IsList():
+		e := k.listElem()
+		if cv, ok := k.conv[e]; ok && cv.many != "" {
+			return cv.many
+		}
+		if k.conv.isText(e) {
+			return "values"
+		}
+		return k.ElemTypeName() + "s"
+	}
+	return k.conv.typeName(k.elem())
+}
+
+// ElemTypeName names one element of a list key, as [Key.TypeName] names a single
+// value: "int" for a list of ints. For any other key it is TypeName.
+func (k Key) ElemTypeName() string {
+	if !k.IsList() {
+		return k.TypeName()
+	}
+	e := k.listElem()
+	if e.Kind() == reflect.Bool && !k.conv.isText(e) {
+		return "bool"
+	}
+	return k.conv.typeName(e)
+}
+
+// listElem is the element type of a list key, its pointer peeled as elem does.
+func (k Key) listElem() reflect.Type {
+	e := k.elem().Elem()
+	if _, ok := k.conv[e]; !ok && e.Kind() == reflect.Pointer {
+		return e.Elem()
+	}
+	return e
+}
+
+// typeName names one value of t, as [Key.TypeName] says.
+func (c converters) typeName(t reflect.Type) string {
+	if cv, ok := c[t]; ok && cv.one != "" {
+		return cv.one
+	}
+	if c.isText(t) {
+		return "value"
+	}
+	if t == durationType {
+		return "duration"
+	}
+	switch t.Kind() {
+	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return t.Kind().String()
+	}
+	return "value"
 }
 
 // DefaultText is the default as help shows it, "" for none.
@@ -117,33 +182,43 @@ func (s *Schema) Key(path string) (Key, bool) {
 	return s.keys[i], true
 }
 
-// flatten splits a document into the values of known fields, keyed by path, and
-// the paths of keys the schema does not know. A map field takes its whole subtree
-// as its value.
-func (s *Schema) flatten(tree map[string]any) (map[string]any, []string) {
-	values := map[string]any{}
-	var unknown []string
-	s.flattenInto("", tree, values, &unknown)
-	slices.Sort(unknown)
-	return values, unknown
+// flatten splits a document into the values of known fields, keyed by path, the
+// paths of keys the schema does not know, and the values found where a section
+// belongs. A map field takes its whole subtree as its value.
+func (s *Schema) flatten(tree map[string]any) flat {
+	f := &flat{map[string]any{}, nil, map[string]any{}}
+	s.flattenInto("", tree, f)
+	slices.Sort(f.unknown)
+	return *f
 }
 
-func (s *Schema) flattenInto(prefix string, tree map[string]any, values map[string]any, unknown *[]string) {
+// flat is a document split by [Schema.flatten].
+type flat struct {
+	values  map[string]any
+	unknown []string
+	// notSections holds values that stand where a section belongs.
+	notSections map[string]any
+}
+
+func (s *Schema) flattenInto(prefix string, tree map[string]any, f *flat) {
 	for k, v := range tree {
 		path := prefix + k
 		if _, ok := s.byPath[path]; ok {
-			values[path] = v
+			f.values[path] = v
 			continue
 		}
-		if sub, ok := section(v); ok && s.groups[path] {
-			s.flattenInto(path+".", sub, values, unknown)
+		if !s.groups[path] {
+			f.unknown = append(f.unknown, path)
 			continue
 		}
-		if v == nil && s.groups[path] {
-			// a section with every key commented out
+		if sub, ok := section(v); ok {
+			s.flattenInto(path+".", sub, f)
 			continue
 		}
-		*unknown = append(*unknown, path)
+		if v != nil {
+			// nil is a section with every key commented out
+			f.notSections[path] = v
+		}
 	}
 }
 
@@ -212,18 +287,22 @@ func buildSchema(typ reflect.Type, dflt reflect.Value, defs []Def, conv converte
 	if err := conv.check(); err != nil {
 		return nil, err
 	}
-	w := walker{defTable{}, map[*def]bool{}, conv, nil, nil}
+	w := walker{defTable{}, map[*def]bool{}, conv, map[reflect.Type]bool{}, nil, nil}
 	if err := w.defs.add(defs); err != nil {
 		return nil, err
 	}
 	if err := w.walk(typ, "", nil); err != nil {
 		return nil, err
 	}
-	for _, ds := range w.defs {
+	for k, ds := range w.defs {
 		for _, d := range ds {
-			if !w.used[d] {
-				return nil, fmt.Errorf("cfg: field definition for a %v matches no field of %v", d.typ, typ)
+			if w.used[d] {
+				continue
 			}
+			if at, ok := w.leafAround(k); ok {
+				return nil, fmt.Errorf("cfg: field definition for a %v lies inside %s, which is read as one value", d.typ, at)
+			}
+			return nil, fmt.Errorf("cfg: field definition for a %v matches no field of %v", d.typ, typ)
 		}
 	}
 	if dflt.IsValid() {
@@ -249,6 +328,8 @@ type walker struct {
 	defs defTable
 	used map[*def]bool
 	conv converters
+	// walked holds every struct type walked into.
+	walked map[reflect.Type]bool
 	// frames are the structs around the current field, outermost first.
 	frames []frame
 	out    []Key
@@ -275,6 +356,7 @@ func (w *walker) defsFor(index []int) []*def {
 
 func (w *walker) walk(typ reflect.Type, prefix string, index []int) error {
 	w.frames = append(w.frames, frame{typ, len(index)})
+	w.walked[typ] = true
 	defer func() { w.frames = w.frames[:len(w.frames)-1] }()
 	for i := range typ.NumField() {
 		sf := typ.Field(i)
@@ -368,6 +450,31 @@ func (c converters) isGroup(t reflect.Type) bool {
 		t = t.Elem()
 	}
 	return t.Kind() == reflect.Struct && !c.isText(t)
+}
+
+// leafAround names what holds k's field and is read as one value, as converted
+// structs are, so its fields were not walked: k's owner, or a field in it.
+func (w *walker) leafAround(k defKey) (string, bool) {
+	t := k.owner
+	if !w.walked[t] {
+		return "a " + t.String(), !w.conv.isGroup(t)
+	}
+	var name strings.Builder
+	name.WriteString(t.String())
+	parts := strings.Split(k.index, ".")
+	for _, p := range parts[:len(parts)-1] {
+		i, _ := strconv.Atoi(p)
+		sf := t.Field(i)
+		name.WriteString("." + sf.Name)
+		if !w.conv.isGroup(sf.Type) {
+			return name.String(), true
+		}
+		t = sf.Type
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+	}
+	return "", false
 }
 
 // checkLeaf reports a field type no conversion can set.

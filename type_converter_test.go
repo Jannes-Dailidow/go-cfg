@@ -284,3 +284,100 @@ func TestConvertedStructsWorkInMapsPointersPeekAndExplain(t *testing.T) {
 		t.Fatalf("scan called %d times for nil", calls)
 	}
 }
+
+func TestADefinitionInsideAConvertedStructSaysSo(t *testing.T) {
+	type span struct{ From, To int }
+	type window struct{ Span *span }
+	spans := NewConverter(func(any) (span, error) { return span{}, nil },
+		func(s span) (any, error) { return fmt.Sprint(s.From, "-", s.To), nil })
+	W := Fields[window]()
+	def := Field(&W.Span.From).Usage("start")
+	_, err := New[window]().Convert(spans).Define(def).Schema()
+	if err == nil || !strings.Contains(err.Error(), "inside cfg.window.Span, which is read as one value") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := New[window]().Define(def).Schema(); err != nil {
+		t.Fatalf("without the converter: %v", err)
+	}
+	S := Fields[span]()
+	_, err = New[window]().Convert(spans).Define(Field(&S.From).Usage("start")).Schema()
+	if err == nil || !strings.Contains(err.Error(), "inside a cfg.span, which is read as one value") {
+		t.Fatalf("a definition from the converted type's own handle: %v", err)
+	}
+	_, err = New[canvas]().Convert(spans).Define(def).Schema()
+	if err == nil || !strings.Contains(err.Error(), "matches no field") {
+		t.Fatalf("a definition for a type not in the config: %v", err)
+	}
+}
+
+func TestTypeNameNamesConvertedAndListTypes(t *testing.T) {
+	type level int
+	type secs int64
+	type toggle bool
+	type again int
+	type types struct {
+		Name    string
+		Port    *int
+		On      bool
+		Wait    time.Duration
+		Tags    []string
+		Nums    []int
+		Waits   []time.Duration
+		Flags   []bool
+		Links   []url.URL
+		Env     map[string]string
+		URL     url.URL
+		Level   level
+		Levels  []level
+		Addr    netip.Addr
+		Wait2   secs
+		Steps   []secs
+		Ptr     *secs
+		PtrURL  []*url.URL
+		Toggle  toggle
+		Toggles []toggle
+		Ranges  []int64
+		Hosts   []byte
+		Again   again
+	}
+	// no list form: a list is values, not urls
+	urls := NewConverter(func(any) (url.URL, error) { return url.URL{}, nil },
+		func(u url.URL) (any, error) { return u.String(), nil }).Named("url", "")
+	levels := NewConverter(func(any) (level, error) { return 0, nil },
+		func(l level) (any, error) { return int64(l), nil })
+	toggles := NewConverter(func(any) (toggle, error) { return false, nil },
+		func(b toggle) (any, error) { return bool(b), nil }).Named("on|off", "switches")
+	ranges := NewConverter(func(any) ([]int64, error) { return nil, nil },
+		func(r []int64) (any, error) { return nil, nil }).Named("range", "ranges")
+	// a later converter for the same type wins, and its name with it
+	agains := NewConverter(func(any) (again, error) { return 0, nil },
+		func(a again) (any, error) { return int64(a), nil })
+	named := NewConverter(func(any) (secs, error) { return 0, nil },
+		func(s secs) (any, error) { return int64(s), nil }).Named("second", "seconds")
+	s, err := New[types]().Convert(urls, levels, named, toggles, ranges, agains.Named("twice", "twices"), agains).Schema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"name": "string", "port": "int", "on": "bool", "wait": "duration",
+		"tags": "strings", "nums": "ints", "waits": "durations", "flags": "bools",
+		"links": "values", "env": "key=value", "url": "url", "level": "value",
+		"levels": "values", "addr": "value", "wait2": "second",
+		"ptr": "second", "toggles": "switches", "ptr_url": "values", "toggle": "on|off", "ranges": "range",
+		"hosts": "value", "again": "value", "steps": "seconds",
+	}
+	for _, k := range s.Keys() {
+		if got := k.TypeName(); got != want[k.Path] {
+			t.Errorf("%s: got %q, want %q", k.Path, got, want[k.Path])
+		}
+	}
+	elems := map[string]string{
+		"nums": "int", "flags": "bool", "links": "url", "steps": "second", "name": "string",
+		"env": "key=value", "ptr_url": "url", "toggles": "on|off", "levels": "value",
+	}
+	for path, want := range elems {
+		if k, _ := s.Key(path); k.ElemTypeName() != want {
+			t.Errorf("%s: element %q, want %q", path, k.ElemTypeName(), want)
+		}
+	}
+}

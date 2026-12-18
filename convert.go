@@ -335,7 +335,7 @@ func (c converters) toPlain(v reflect.Value) (any, error) {
 		return v.Uint(), nil
 	case reflect.Float32, reflect.Float64:
 		if f := v.Float(); math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil, errNotFinite(f)
+			return nil, fmt.Errorf("cannot store %v", f)
 		}
 		return v.Float(), nil
 	case reflect.Slice, reflect.Array:

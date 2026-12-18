@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	cfg "github.com/jannes-dailidow/go-cfg"
 	"github.com/jannes-dailidow/go-cfg/layer/cfgflag"
@@ -233,5 +234,50 @@ func TestNamesAndShortsFromAttrsAreCheckedLikeTags(t *testing.T) {
 		if _, err := cfgflag.Flags(s); err == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+}
+
+func TestPrintDefaultsShowsTypesShortsAndChoicesOnce(t *testing.T) {
+	type app struct {
+		Level   string `flag:",short=l" help:"log level"`
+		Port    int    `flag:",short=p"`
+		Verbose bool
+		Nums    []int
+		Quiet   bool
+		Wait    time.Duration
+	}
+	A := cfg.Fields[app]()
+	s, err := cfg.New[app]().
+		Defaults(app{"info", 8080, true, nil, false, 0}).
+		Define(cfg.Field(&A.Level).OneOf("debug", "info")).
+		Schema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := flag.NewFlagSet("app", flag.ContinueOnError)
+	var out strings.Builder
+	fs.SetOutput(&out)
+	if err := cfgflag.Define(fs, s); err != nil {
+		t.Fatal(err)
+	}
+	fs.String("own", "x", "a flag of the program")
+	if err := fs.Parse([]string{"-own", "y", "-p", "1"}); err != nil {
+		t.Fatal(err)
+	}
+	cfgflag.PrintDefaults(fs)
+	want := `  -l, -level string
+    	log level (one of: debug, info) (default "info")
+  -nums ints
+  -own string
+    	a flag of the program (default "x")
+  -p, -port int
+    	(default 8080)
+  -quiet
+  -verbose
+    	(default true)
+  -wait duration
+`
+	if out.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
 	}
 }

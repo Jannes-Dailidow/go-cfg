@@ -2,6 +2,7 @@ package cfg
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -65,14 +66,19 @@ type read struct {
 }
 
 // readLayer loads l and makes its values plain, path by path. It returns the
-// failure of Load apart from the values it dropped, each a [LayerError].
+// failure of Load apart from the values it dropped and the values that stand where
+// a section belongs, each a [LayerError].
 func readLayer(ctx context.Context, s *Schema, name string, l Layer) (read, []error, error) {
 	doc, err := l.Load(ctx, s)
 	if err != nil {
 		return read{map[string]any{}, nil}, nil, err
 	}
-	values, unknown := s.flatten(doc)
+	f := s.flatten(doc)
+	values := f.values
 	var errs []error
+	for _, path := range slices.Sorted(maps.Keys(f.notSections)) {
+		errs = append(errs, &LayerError{name, path, fmt.Errorf("is a section, got %T", f.notSections[path])})
+	}
 	for _, path := range slices.Sorted(maps.Keys(values)) {
 		p, err := converters(nil).plain(values[path])
 		if err != nil {
@@ -82,7 +88,7 @@ func readLayer(ctx context.Context, s *Schema, name string, l Layer) (read, []er
 		}
 		values[path] = p
 	}
-	return read{values, unknown}, errs, nil
+	return read{values, f.unknown}, errs, nil
 }
 
 // plain turns a Go value into a plain one, as a write stores it. It copies lists

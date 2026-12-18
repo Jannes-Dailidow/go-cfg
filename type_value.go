@@ -1,9 +1,5 @@
 package cfg
 
-import (
-	"fmt"
-)
-
 // Scanner is a field type that sets itself from what a layer holds: a string,
 // bool, int64, uint64, float64, []any or map[string]any. Env and flags give text,
 // files whatever they decode to; nil sets the zero value without asking. It is
@@ -18,9 +14,4 @@ type Scanner interface {
 // [encoding.TextMarshaler]. Pair it with [Scanner] to read the value back.
 type Valuer interface {
 	CfgValue() (any, error)
-}
-
-// errNotFinite says that no format stores f.
-func errNotFinite(f float64) error {
-	return fmt.Errorf("cannot store %v", f)
 }

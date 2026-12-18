@@ -22,7 +22,7 @@ go run . -p 9000 -tags a,b          # flags over app.json over the defaults
 go run . -log-level loud            # rejected while parsing: not one of debug,info,warn,error
 APP_PORT=eighty go run .            # reported as a warning, the default stays
 APP_DATABASE_DSN=postgres://x go run .   # the secret shows as ****** in the table
-go run . -theme light -save         # writes theme to app.json, the writable layer
+go run . -theme light -save         # writes theme to a file in the temp dir, the writable layer
 
 cd examples/converter
 go run .                            # timeout: 30 in app.json is 30s, not 30ns
@@ -116,6 +116,7 @@ to make it a `cfg.Saver` that can be `Writable`. It may read a tag of its own, l
 s, _ := b.Schema()                         // no I/O
 
 cfgflag.Define(flag.CommandLine, s)        // stdlib; returns an error on clashing names
+flag.Usage = func() { cfgflag.PrintDefaults(flag.CommandLine) }  // stdlib help with types
 cfgpflag.Define(cmd.PersistentFlags(), s)  // pflag, cobra
 cfgurfave.Flags(s)                         // urfave: put into cli.Command.Flags
 cfgkong.Options(s)                         // kong: pass to kong.Parse
@@ -130,7 +131,7 @@ r, err := b.Layer("flags", cfgflag.New(flag.CommandLine)).Load(ctx)   // or cfgp
 seconds := cfg.NewConverter(
 	func(plain any) (time.Duration, error) { ... },   // what a layer holds: int64, "30", "1m30s"
 	func(d time.Duration) (any, error) { return d.String(), nil },   // what Set, Save and Explain show
-)
+).Named("seconds", "seconds")   // flag help: -timeout seconds, a list too
 b := cfg.New[Config]().Convert(seconds)   // every time.Duration, in lists and maps too
 ```
 

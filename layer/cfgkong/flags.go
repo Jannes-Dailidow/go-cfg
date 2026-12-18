@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/alecthomas/kong"
 	cfg "github.com/jannes-dailidow/go-cfg"
@@ -12,9 +13,10 @@ import (
 )
 
 // Options adds a flag for every key of s that has one to the root of a kong CLI,
-// named as [cfgflag.Flags] says, with its short name, usage and default. Scalar
-// values are checked as they are parsed; lists and maps when they are loaded. When
-// the names clash, the option fails kong.New.
+// named as [cfgflag.Flags] says, with its short name, usage, choices and default;
+// a scalar or list without a default shows its type. Scalar values are checked as
+// they are parsed; lists and maps when they are loaded. When the names clash, the
+// option fails kong.New.
 func Options(s *cfg.Schema, opts ...cfgflag.Option) kong.Option {
 	flags, err := cfgflag.Flags(s, opts...)
 	if err != nil {
@@ -24,7 +26,7 @@ func Options(s *cfg.Schema, opts ...cfgflag.Option) kong.Option {
 	var keys []cfg.Key
 	for _, f := range flags {
 		k := f.Key
-		tag := fmt.Sprintf(`name:%q help:%q`, f.Name, k.Usage)
+		tag := fmt.Sprintf(`name:%q help:%q`, f.Name, cfgflag.Help(k))
 		if f.Short != 0 {
 			tag += fmt.Sprintf(` short:%q`, string(f.Short))
 		}
@@ -33,6 +35,9 @@ func Options(s *cfg.Schema, opts ...cfgflag.Option) kong.Option {
 		}
 		if def := k.DefaultText(); def != "" {
 			tag += ` default:` + strconv.Quote(def)
+		} else if !k.IsBool() && !k.IsMap() {
+			// help shows the placeholder in place of a default, a list's with ",..."
+			tag += fmt.Sprintf(` placeholder:%q`, strings.ToUpper(k.ElemTypeName()))
 		}
 		fields = append(fields, reflect.StructField{
 			Name: fmt.Sprintf("F%d", len(fields)),

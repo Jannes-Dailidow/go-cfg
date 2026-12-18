@@ -47,6 +47,19 @@ func TestPeekSkipsAValueThatDoesNotFit(t *testing.T) {
 	}
 }
 
+func TestPeekReportsAValueWhereItsSectionBelongs(t *testing.T) {
+	type c struct {
+		DB schemaPool `cfg:"database"`
+	}
+	H := Fields[c]()
+	b := New[c]().Layer("system", values{"database.dsn": "x"}).Layer("user", &doc{tree: map[string]any{"database": "y"}})
+	v, origin, err := b.Peek(t.Context(), &H.DB.DSN)
+	le, ok := errors.AsType[*LayerError](err)
+	if v != "x" || origin != "system" || !ok || le.Layer != "user" || le.Path != "database" {
+		t.Fatalf("got %v from %q: %v", v, origin, err)
+	}
+}
+
 func TestPeekFallsBackToTheDefault(t *testing.T) {
 	b := New[versioned]().Defaults(versioned{Port: 8080}).Layer("user", values{})
 	if v, origin, err := b.Peek(t.Context(), &vh.Port); err != nil || v != 8080 || origin != DefaultsLayer {

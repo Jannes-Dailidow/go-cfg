@@ -220,7 +220,7 @@ seconds := cfg.NewConverter(func(plain any) (time.Duration, error) {
 	return 0, fmt.Errorf("want seconds or a duration, got %T", plain)
 }, func(d time.Duration) (any, error) {
 	return d.String(), nil // what Set, Save and Explain show
-})
+}).Named("seconds", "seconds") // what flag help calls one and a list
 
 b := cfg.New[Config]().Convert(seconds)
 ```
@@ -239,6 +239,12 @@ bool flag takes a value instead of being a switch. Both funcs may run
 concurrently, from a `Result` shared between goroutines, so they keep no state. Converters belong to the
 builder, so two builders in one program can read the same type differently, and a
 shared package exports its converters as it exports its definitions.
+
+`Named` gives the type its names in flag help, one value and a list:
+`Named("url", "urls")` shows `-upstream url`, and `-mirrors urls` for a
+`[]url.URL` field. A form left empty, or a converter not named at all, shows as
+`value` or `values`, as `Scanner` and text types do, since the kind says nothing
+about what a converter reads.
 
 ### Definitions in code
 
@@ -312,6 +318,15 @@ default shown in help never overrides a file. Generated flags check their values
 while parsing: a bad int, or a value outside `OneOf`, fails the parse with the
 CLI's usual message. The layers also read flags the program defined itself, matched
 by name.
+
+Help shows each flag's usage, choices and default, and what it takes as
+`Key.TypeName` names it: `int`, `duration`, `ints` for a list, a converter's names
+from `Named`. pflag shows the type next to every flag. kong shows it in place of
+the default when there is none, a list as one element that `Key.ElemTypeName`
+names (`--port=INT`, `--tags=STRING,...`), so a converted list takes the
+converter's one-value name. urfave shows `value`. The stdlib `flag` shows every generated flag as `value` on its own, so set
+`fs.Usage = func() { cfgflag.PrintDefaults(fs) }`, which prints one entry per key
+with its short name and type.
 
 ## Subcommands
 
@@ -395,6 +410,7 @@ and the result comes back with everything else applied:
 | a layer fails to load (bad syntax, required file missing) | `*LayerError` with `Layer` | the layer is empty |
 | a layer returns a value no write could store, like a channel | `*LayerError` with `Layer` and `Path` | the value is dropped, the lower layer's value stays |
 | a value does not fit its field, or fails `OneOf`/`Check` | `*LayerError` with `Layer` and `Path` | the lower layer's value stays |
+| a value stands where a section belongs, like `database: "x"` | `*LayerError` with `Layer` and `Path` | the section's fields keep the lower layers' values |
 | a required field no layer set | wraps `ErrRequired` | |
 | the config type's own `Validate() error`, for rules that span fields | as returned | |
 
@@ -428,6 +444,22 @@ file. A value that does not fit is reported and skipped, as in a merge. Unset, i
 returns the default with origin `defaults`, or the zero value with origin `""`.
 Required fields, unknown keys and `Validate` need the whole config, so they are left
 to `Load`. Nothing is kept: `Load` reads every layer again.
+
+A peeked value only decides what the program does next; `Load` does not check it
+again. If the file a peeked profile picked sets the profile itself, the loaded
+config can name another profile than the one whose file was read. Keep such a
+field out of the files it chooses, or compare the two after `Load`:
+
+```go
+profile, _, err := b.Peek(ctx, &C.Profile)    // err: a layer value was skipped
+if profile != "" {
+	b = b.Layer("profile", cfgfile.New("app."+profile+".yaml", cfgyaml.Parser))
+}
+r, err := b.Load(ctx)
+if r != nil && r.Value().Profile != profile {
+	return fmt.Errorf("app.%s.yaml sets profile %q", profile, r.Value().Profile)
+}
+```
 
 ## Your own source
 
@@ -528,9 +560,11 @@ of the layer. The core copies what it keeps, so it never writes to a layer's map
 `Changes.Set` holds plain values: nil, `string`, `bool`, `int64`, `uint64`, finite
 `float64`, and `[]any` or `map[string]any` of those. `ApplyChanges` applies changes
 to a decoded document, and `Key.Parse` converts and checks one value the way a merge
-does. `Key.IsBool`, `IsList`, `IsMap` and `DefaultText` tell a CLI adapter what kind
-of flag to make; `Key.Tag` and `Key.Attr` carry what is yours. CLI adapters build
-on `cfgflag.Value` and `cfgflag.Flags`.
+does. `Key.IsBool`, `IsList`, `IsMap`, `TypeName`, `ElemTypeName` and
+`DefaultText` tell a CLI adapter what kind of flag to make and how help shows it;
+`Key.Tag` and `Key.Attr` carry what is yours. CLI adapters build on
+`cfgflag.Value`, `cfgflag.Flags` and `cfgflag.Help`, which adds the choices to the
+usage.
 
 ## Technical decisions
 
@@ -701,7 +735,7 @@ at the core with a `replace ../../` directive, so mount the repository root.
 | `validate.go` | required, `Validator` |
 | `explain.go` | `Entries`, `Explain` |
 | `layer/cfgfile/` | the file layer, `Parser`, `Patcher`, atomic writes, `SystemDir`/`UserDir`/`InDir` |
-| `layer/cfgenv/`, `layer/cfgflag/` | the env and stdlib flag layers, with their naming; `cfgflag` names flags for every CLI adapter |
+| `layer/cfgenv/`, `layer/cfgflag/` | the env and stdlib flag layers, with their naming; `cfgflag` names flags and writes help text for every CLI adapter |
 | `parser/cfgjson/` | the JSON parser |
 | `parser/cfgyaml/`, `parser/cfgtoml/` | parser modules |
 | `layer/cfgpflag/`, `layer/cfgurfave/`, `layer/cfgkong/` | CLI adapter modules |
@@ -724,6 +758,8 @@ release:
   checks, but a rule spanning fields is only checked by the next `Load`.
 - **kong lists and maps are checked at load, not at parse.** Scalars fail the parse;
   a bad element in a list shows up as a `LayerError` from `Load`.
+- **urfave help shows no types.** Every generated flag that takes a value shows as
+  `value`; urfave has no per-flag slot for a type name.
 - **No watching or reloading.** Call `Load` again.
 - **`Value()` copies shallowly.** Maps, slices and pointers in it are shared with the
   result. Do not change them in place.

@@ -1,6 +1,7 @@
 package cfg
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -167,7 +168,8 @@ func TestFlattenSplitsKnownAndUnknownAndKeepsMapsWhole(t *testing.T) {
 		"labels":   map[string]any{"a": "b"},
 		"stray":    true,
 	}
-	values, unknown := s.flatten(doc)
+	f := s.flatten(doc)
+	values, unknown := f.values, f.unknown
 	want := map[string]any{"database.dsn": "x", "labels": map[string]any{"a": "b"}}
 	if !reflect.DeepEqual(values, want) {
 		t.Fatalf("values %v", values)
@@ -212,9 +214,9 @@ func TestFlattenTakesAnEmptySectionAsNothingSet(t *testing.T) {
 	type c struct {
 		DB schemaDB `cfg:"database"`
 	}
-	values, unknown := mustSchema[c](t).flatten(map[string]any{"database": nil})
-	if len(values) != 0 || len(unknown) != 0 {
-		t.Fatalf("values %v, unknown %v", values, unknown)
+	f := mustSchema[c](t).flatten(map[string]any{"database": nil})
+	if len(f.values) != 0 || len(f.unknown) != 0 || len(f.notSections) != 0 {
+		t.Fatalf("%+v", f)
 	}
 }
 
@@ -225,5 +227,19 @@ func TestASectionMayBeAnyStringKeyedMap(t *testing.T) {
 	r, err := New[c]().Layer("l", &doc{tree: map[string]any{"database": map[string]string{"dsn": "x"}}}).Load(t.Context())
 	if err != nil || r.Value().DB.DSN != "x" || len(r.Unknown()) != 0 {
 		t.Fatalf("%v %+v %v", err, r.Value(), r.Unknown())
+	}
+}
+
+func TestAValueWhereASectionBelongsIsALayerError(t *testing.T) {
+	type c struct {
+		DB schemaPool `cfg:"database"`
+	}
+	r, err := New[c]().Layer("l", &doc{tree: map[string]any{"database": "x"}}).Load(t.Context())
+	le, ok := errors.AsType[*LayerError](err)
+	if r == nil || !ok || le.Path != "database" || le.Err.Error() != "is a section, got string" {
+		t.Fatalf("%v", err)
+	}
+	if len(r.Unknown()) != 0 {
+		t.Fatalf("unknown %v", r.Unknown())
 	}
 }
