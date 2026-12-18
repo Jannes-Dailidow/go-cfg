@@ -21,7 +21,7 @@ func (l level) MarshalText() ([]byte, error) {
 func assigned[V any](t *testing.T, plain any) V {
 	t.Helper()
 	var v V
-	if err := assign(reflect.ValueOf(&v).Elem(), plain); err != nil {
+	if err := converters(nil).assign(reflect.ValueOf(&v).Elem(), plain); err != nil {
 		t.Fatalf("assign %T from %#v: %v", v, plain, err)
 	}
 	return v
@@ -30,7 +30,7 @@ func assigned[V any](t *testing.T, plain any) V {
 func failsAssign[V any](t *testing.T, plain any) {
 	t.Helper()
 	var v V
-	if err := assign(reflect.ValueOf(&v).Elem(), plain); err == nil {
+	if err := converters(nil).assign(reflect.ValueOf(&v).Elem(), plain); err == nil {
 		t.Fatalf("assign %T from %#v: no error, got %v", v, plain, v)
 	}
 }
@@ -152,7 +152,7 @@ func TestToPlainIsWhatAssignTakesBack(t *testing.T) {
 	v := reflect.ValueOf(&in).Elem()
 	want := []any{"1s", "::1", "q", int64(7), nil, uint64(9), 0.5, []any{"x"}, map[string]any{"k": true}, "b", int64(3)}
 	for i := range v.NumField() {
-		got, err := toPlain(v.Field(i))
+		got, err := converters(nil).toPlain(v.Field(i))
 		if err != nil || !reflect.DeepEqual(got, want[i]) {
 			t.Errorf("%s: got %#v, want %#v", v.Type().Field(i).Name, got, want[i])
 		}

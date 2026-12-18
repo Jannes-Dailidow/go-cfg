@@ -23,7 +23,7 @@ func (r *Result[T]) Set[V any](layer string, p *V, v V) error {
 	if err != nil {
 		return err
 	}
-	plain, err := toPlain(reflect.ValueOf(&v).Elem())
+	plain, err := k.conv.toPlain(reflect.ValueOf(&v).Elem())
 	if err != nil {
 		return &LayerError{layer, k.Path, err}
 	}
@@ -58,7 +58,7 @@ func (r *Result[T]) SetPath(layer, path string, plain any) error {
 	if err != nil {
 		return &LayerError{layer, path, err}
 	}
-	if plain, err = toPlain(v); err != nil {
+	if plain, err = k.conv.toPlain(v); err != nil {
 		return &LayerError{layer, path, err}
 	}
 	l.values[path] = plain

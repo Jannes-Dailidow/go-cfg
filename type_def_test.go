@@ -169,6 +169,10 @@ func TestALaterOneOfReplacesTheChoices(t *testing.T) {
 	if _, err := k.Parse("loud"); err == nil || err.Error() != "loud is not one of debug,info,warn,trace" {
 		t.Fatalf("parse: %v", err)
 	}
+	chained := newDef().Define(Field(&defC.LogLevel).OneOf("x").OneOf("info", "trace")).Layer("env", values{"log_level": "trace"})
+	if r, err := chained.Load(t.Context()); err != nil || r.Value().LogLevel != "trace" {
+		t.Fatalf("chained OneOf: %v", err)
+	}
 }
 
 func TestBadDefinitionsAreSchemaErrors(t *testing.T) {

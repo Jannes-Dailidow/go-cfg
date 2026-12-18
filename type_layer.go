@@ -74,7 +74,7 @@ func readLayer(ctx context.Context, s *Schema, name string, l Layer) (read, []er
 	values, unknown := s.flatten(doc)
 	var errs []error
 	for _, path := range slices.Sorted(maps.Keys(values)) {
-		p, err := plain(values[path])
+		p, err := converters(nil).plain(values[path])
 		if err != nil {
 			errs = append(errs, &LayerError{name, path, err})
 			delete(values, path)
@@ -87,9 +87,9 @@ func readLayer(ctx context.Context, s *Schema, name string, l Layer) (read, []er
 
 // plain turns a Go value into a plain one, as a write stores it. It copies lists
 // and maps, so the result shares nothing with v.
-func plain(v any) (any, error) {
+func (c converters) plain(v any) (any, error) {
 	if v == nil {
 		return nil, nil
 	}
-	return toPlain(reflect.ValueOf(v))
+	return c.toPlain(reflect.ValueOf(v))
 }

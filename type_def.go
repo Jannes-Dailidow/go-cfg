@@ -58,7 +58,7 @@ func register(v reflect.Value, owner reflect.Type, index []int, path []reflect.T
 		fv := v.Field(i)
 		idx := append(slices.Clone(index), i)
 		handles.fields[handleKey{fv.Addr().Pointer(), fv.Type()}] = handleField{owner, idx}
-		if !isGroup(fv.Type()) {
+		if !converters(nil).isGroup(fv.Type()) {
 			continue
 		}
 		st := fv.Type()
@@ -97,14 +97,12 @@ type def struct {
 	usage *string
 	// secret, required and skip only ever turn on.
 	secret, required, skip bool
-	choices                []any
-	oneOf                  func(reflect.Value) error
-	checks                 []func(reflect.Value) error
-	attrs                  []Attr
+	// choices are the values OneOf was given, as V; nil for none.
+	choices []reflect.Value
+	checks  []func(reflect.Value) error
+	attrs   []Attr
 	// leafOnly is set when an option was used that a struct field cannot take.
 	leafOnly bool
-	// err is a value an option could not store.
-	err error
 }
 
 // FieldDef defines one field, picked by a pointer into a handle from [Fields]. Its
@@ -177,23 +175,9 @@ func (f *FieldDef[V]) Required() *FieldDef[V] {
 // reported and skipped. A later call, or a later definition, replaces the values.
 func (f *FieldDef[V]) OneOf(values ...V) *FieldDef[V] {
 	f.d.leafOnly = true
-	values = slices.Clone(values)
-	choices := make([]any, 0, len(values))
+	f.d.choices = make([]reflect.Value, 0, len(values))
 	for _, v := range values {
-		c, err := toPlain(reflect.ValueOf(&v).Elem())
-		if err != nil {
-			f.d.err = fmt.Errorf("choice: %w", err)
-		}
-		choices = append(choices, c)
-	}
-	f.d.choices = choices
-	f.d.oneOf = func(rv reflect.Value) error {
-		for _, v := range values {
-			if reflect.DeepEqual(rv.Interface(), v) {
-				return nil
-			}
-		}
-		return fmt.Errorf("%v is not one of %s", rv.Interface(), display(choices))
+		f.d.choices = append(f.d.choices, reflect.ValueOf(&v).Elem())
 	}
 	return f
 }
@@ -228,14 +212,31 @@ func (f *FieldDef[V]) Skip() *FieldDef[V] {
 }
 
 // apply writes the leaf options of d over f.
-func (d *def) apply(f *Key) {
+func (d *def) apply(f *Key) error {
 	if d.usage != nil {
 		f.Usage = *d.usage
 	}
 	f.Secret = f.Secret || d.secret
 	f.Required = f.Required || d.required
-	if d.oneOf != nil {
-		f.Choices, f.oneOf = d.choices, d.oneOf
+	if d.choices != nil {
+		values := d.choices
+		choices := make([]any, len(values))
+		for i, v := range values {
+			c, err := f.conv.toPlain(v)
+			if err != nil {
+				return fmt.Errorf("choice: %w", err)
+			}
+			choices[i] = c
+		}
+		f.Choices = choices
+		f.oneOf = func(rv reflect.Value) error {
+			for _, v := range values {
+				if reflect.DeepEqual(rv.Interface(), v.Interface()) {
+					return nil
+				}
+			}
+			return fmt.Errorf("%v is not one of %s", rv.Interface(), display(choices))
+		}
 	}
 	f.checks = append(f.checks, d.checks...)
 	if len(d.attrs) > 0 {
@@ -247,6 +248,7 @@ func (d *def) apply(f *Key) {
 			f.attrs[a.Key] = a.Value
 		}
 	}
+	return nil
 }
 
 // defKey is a field of a struct type, by its index relative to that type.

@@ -15,6 +15,7 @@ import (
 type Builder[T any] struct {
 	defaults *T
 	defs     []Def
+	convs    converters
 	specs    []spec
 	cache    *schemaCache
 }
@@ -33,7 +34,7 @@ type schemaCache struct {
 
 // New returns a Builder for T, which must be a struct, with no layers yet.
 func New[T any]() Builder[T] {
-	return Builder[T]{nil, nil, nil, new(schemaCache)}
+	return Builder[T]{nil, nil, nil, nil, new(schemaCache)}
 }
 
 // Defaults sets the bottom layer: every non-zero field of def. They are also the
@@ -83,7 +84,7 @@ func (b Builder[T]) buildSchema() (*Schema, error) {
 	if b.defaults != nil {
 		def = reflect.ValueOf(b.defaults).Elem()
 	}
-	return buildSchema(reflect.TypeFor[T](), def, b.defs)
+	return buildSchema(reflect.TypeFor[T](), def, b.defs, b.convs)
 }
 
 // DefaultsLayer is the name of the layer holding the defaults.

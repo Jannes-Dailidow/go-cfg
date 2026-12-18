@@ -142,12 +142,12 @@ func TestAValuerResultNoLayerCanHoldIsAnError(t *testing.T) {
 }
 
 func TestPlainNormalizesGoValues(t *testing.T) {
-	got, err := plain(map[string]any{"n": 3, "l": []string{"a"}, "d": time.Second, "e": endpoint{"h", 1}})
+	got, err := converters(nil).plain(map[string]any{"n": 3, "l": []string{"a"}, "d": time.Second, "e": endpoint{"h", 1}})
 	want := map[string]any{"n": int64(3), "l": []any{"a"}, "d": "1s", "e": map[string]any{"host": "h", "port": int64(1)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%#v, %v", got, err)
 	}
-	if _, err := plain(make(chan int)); err == nil {
+	if _, err := converters(nil).plain(make(chan int)); err == nil {
 		t.Fatal("chan accepted")
 	}
 }
@@ -219,13 +219,13 @@ func TestPointerValuersWorkWhereValuesAreNotAddressable(t *testing.T) {
 	if err := r.Set("user", &h.M, map[string]ptrEndpoint{"a": {"y"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := plain(ptrEndpoint{"z"}); err != nil || got != "z" {
+	if got, err := converters(nil).plain(ptrEndpoint{"z"}); err != nil || got != "z" {
 		t.Fatalf("plain of a copy: %v, %v", got, err)
 	}
 }
 
 func TestNaNAndInfinityAreNotPlain(t *testing.T) {
-	if _, err := plain([]any{math.Inf(1)}); err == nil {
+	if _, err := converters(nil).plain([]any{math.Inf(1)}); err == nil {
 		t.Fatal("plain took infinity")
 	}
 	type c struct{ F float64 }

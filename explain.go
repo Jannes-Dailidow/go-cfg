@@ -28,7 +28,7 @@ func (r *Result[T]) Entries() []Entry {
 	for _, k := range r.schema.keys {
 		v := ""
 		if fv, ok := fieldAt(rv, k.index, false); ok {
-			plain, err := toPlain(fv)
+			plain, err := k.conv.toPlain(fv)
 			v = display(plain)
 			if err != nil {
 				v = "error: " + err.Error()

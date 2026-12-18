@@ -13,14 +13,18 @@ import (
 )
 
 // assign sets dst, a settable field value, from a plain value: what a format decodes
-// to, or a string from env or flags. A nil plain value sets the zero value.
-func assign(dst reflect.Value, plain any) error {
+// to, or a string from env or flags. A nil plain value sets the zero value, and a
+// converter for the type wins over the rest.
+func (c converters) assign(dst reflect.Value, plain any) error {
 	if plain == nil {
 		dst.SetZero()
 		return nil
 	}
+	if cv, ok := c[dst.Type()]; ok {
+		return cv.scan(dst, plain)
+	}
 	src := reflect.ValueOf(plain)
-	if !isText(dst.Type()) && src.Type().AssignableTo(dst.Type()) {
+	if !c.isText(dst.Type()) && src.Type().AssignableTo(dst.Type()) {
 		dst.Set(src)
 		return nil
 	}
@@ -28,7 +32,7 @@ func assign(dst reflect.Value, plain any) error {
 	switch {
 	case t.Kind() == reflect.Pointer:
 		elem := reflect.New(t.Elem())
-		if err := assign(elem.Elem(), plain); err != nil {
+		if err := c.assign(elem.Elem(), plain); err != nil {
 			return err
 		}
 		dst.Set(elem)
@@ -60,9 +64,9 @@ func assign(dst reflect.Value, plain any) error {
 	case reflect.Float32, reflect.Float64:
 		return assignFloat(dst, plain)
 	case reflect.Slice:
-		return assignSlice(dst, plain)
+		return c.assignSlice(dst, plain)
 	case reflect.Map:
-		return assignMap(dst, plain)
+		return c.assignMap(dst, plain)
 	default:
 		return mismatch(plain, t)
 	}
@@ -193,7 +197,7 @@ func assignFloat(dst reflect.Value, plain any) error {
 
 // assignSlice takes a list, or a string split on commas. A []byte takes a string as
 // its bytes.
-func assignSlice(dst reflect.Value, plain any) error {
+func (c converters) assignSlice(dst reflect.Value, plain any) error {
 	t := dst.Type()
 	src := reflect.ValueOf(plain)
 	if s, ok := plain.(string); ok {
@@ -208,7 +212,7 @@ func assignSlice(dst reflect.Value, plain any) error {
 	}
 	out := reflect.MakeSlice(t, src.Len(), src.Len())
 	for i := range src.Len() {
-		if err := assign(out.Index(i), src.Index(i).Interface()); err != nil {
+		if err := c.assign(out.Index(i), src.Index(i).Interface()); err != nil {
 			return fmt.Errorf("[%d]: %w", i, err)
 		}
 	}
@@ -217,7 +221,7 @@ func assignSlice(dst reflect.Value, plain any) error {
 }
 
 // assignMap takes a map with string keys, or a string of k=v pairs split on commas.
-func assignMap(dst reflect.Value, plain any) error {
+func (c converters) assignMap(dst reflect.Value, plain any) error {
 	t := dst.Type()
 	src := reflect.ValueOf(plain)
 	if s, ok := plain.(string); ok {
@@ -237,7 +241,7 @@ func assignMap(dst reflect.Value, plain any) error {
 	out := reflect.MakeMapWithSize(t, src.Len())
 	for k, v := range src.Seq2() {
 		elem := reflect.New(t.Elem()).Elem()
-		if err := assign(elem, v.Interface()); err != nil {
+		if err := c.assign(elem, v.Interface()); err != nil {
 			return fmt.Errorf("[%s]: %w", k.String(), err)
 		}
 		out.SetMapIndex(reflect.ValueOf(k.String()).Convert(t.Key()), elem)
@@ -281,13 +285,21 @@ func mismatch(plain any, t reflect.Type) error {
 	return fmt.Errorf("cannot set %v from %T", t, plain)
 }
 
-// toPlain turns a field value into a plain value a format can encode: what a
-// [Valuer] says, text types and durations as strings, numbers as int64, uint64 or
+// toPlain turns a field value into a plain value a format can encode: what its
+// converter or [Valuer] says, text types and durations as strings, numbers as int64, uint64 or
 // float64, lists as []any and maps as map[string]any. A nil pointer is nil.
-func toPlain(v reflect.Value) (any, error) {
+func (c converters) toPlain(v reflect.Value) (any, error) {
 	t := v.Type()
 	if t.Kind() == reflect.Pointer && v.IsNil() {
 		return nil, nil
+	}
+	if cv, ok := c[t]; ok {
+		res, err := cv.value(v)
+		if err != nil || res == nil {
+			return nil, err
+		}
+		// built-ins only, so a result of the converted type cannot loop
+		return converters(nil).toPlain(reflect.ValueOf(res))
 	}
 	if p := reflect.PointerTo(t); !v.CanAddr() && (p.Implements(valuerType) || p.Implements(textMarshaler)) {
 		// a copy, so methods on the pointer are found for map elements too
@@ -299,9 +311,9 @@ func toPlain(v reflect.Value) (any, error) {
 	case t == durationType:
 		return time.Duration(v.Int()).String(), nil
 	case t.Implements(valuerType):
-		return plainOf(v.Interface().(Valuer).CfgValue())
+		return c.plainOf(v.Interface().(Valuer).CfgValue())
 	case v.CanAddr() && reflect.PointerTo(t).Implements(valuerType):
-		return plainOf(v.Addr().Interface().(Valuer).CfgValue())
+		return c.plainOf(v.Addr().Interface().(Valuer).CfgValue())
 	case t.Implements(textMarshaler):
 		return textOf(v.Interface().(encoding.TextMarshaler).MarshalText())
 	case v.CanAddr() && reflect.PointerTo(t).Implements(textMarshaler):
@@ -312,7 +324,7 @@ func toPlain(v reflect.Value) (any, error) {
 		if v.IsNil() {
 			return nil, nil
 		}
-		return toPlain(v.Elem())
+		return c.toPlain(v.Elem())
 	case reflect.Bool:
 		return v.Bool(), nil
 	case reflect.String:
@@ -332,7 +344,7 @@ func toPlain(v reflect.Value) (any, error) {
 		}
 		out := make([]any, v.Len())
 		for i := range v.Len() {
-			e, err := toPlain(v.Index(i))
+			e, err := c.toPlain(v.Index(i))
 			if err != nil {
 				return nil, err
 			}
@@ -345,7 +357,7 @@ func toPlain(v reflect.Value) (any, error) {
 		}
 		out := make(map[string]any, v.Len())
 		for k, e := range v.Seq2() {
-			pe, err := toPlain(e)
+			pe, err := c.toPlain(e)
 			if err != nil {
 				return nil, err
 			}
@@ -357,7 +369,7 @@ func toPlain(v reflect.Value) (any, error) {
 }
 
 // plainOf normalizes what a Valuer returned, refusing a Valuer again.
-func plainOf(v any, err error) (any, error) {
+func (c converters) plainOf(v any, err error) (any, error) {
 	if err != nil || v == nil {
 		return nil, err
 	}
@@ -365,7 +377,7 @@ func plainOf(v any, err error) (any, error) {
 	if rv.Type().Implements(valuerType) {
 		return nil, fmt.Errorf("CfgValue returned a %T, itself a Valuer", v)
 	}
-	return toPlain(rv)
+	return c.toPlain(rv)
 }
 
 func textOf(b []byte, err error) (any, error) {

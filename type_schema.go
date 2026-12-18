@@ -33,6 +33,7 @@ type Key struct {
 	oneOf  func(reflect.Value) error
 	checks []func(reflect.Value) error
 	attrs  map[any]any
+	conv   converters
 }
 
 // Attr returns the value of the attribute key, set with [FieldDef.With].
@@ -44,18 +45,20 @@ func (k Key) Attr(key any) (any, bool) {
 // IsBool reports whether the key is a bool or a bool pointer, so a flag for it can
 // go without a value.
 func (k Key) IsBool() bool {
-	return k.elem().Kind() == reflect.Bool
+	t := k.elem()
+	return t.Kind() == reflect.Bool && !k.conv.isText(t)
 }
 
 // IsList reports whether the key is a list, which a flag collects by repetition.
 func (k Key) IsList() bool {
 	t := k.elem()
-	return t.Kind() == reflect.Slice && t.Elem().Kind() != reflect.Uint8 && !isText(t)
+	return t.Kind() == reflect.Slice && t.Elem().Kind() != reflect.Uint8 && !k.conv.isText(t)
 }
 
 // IsMap reports whether the key is a map, which takes k=v pairs.
 func (k Key) IsMap() bool {
-	return k.elem().Kind() == reflect.Map
+	t := k.elem()
+	return t.Kind() == reflect.Map && !k.conv.isText(t)
 }
 
 // DefaultText is the default as help shows it, "" for none.
@@ -64,7 +67,7 @@ func (k Key) DefaultText() string {
 }
 
 func (k Key) elem() reflect.Type {
-	if k.Type.Kind() == reflect.Pointer {
+	if _, ok := k.conv[k.Type]; !ok && k.Type.Kind() == reflect.Pointer {
 		return k.Type.Elem()
 	}
 	return k.Type
@@ -74,7 +77,7 @@ func (k Key) elem() reflect.Type {
 // layer value is merged. CLI adapters use it to reject a bad flag while parsing.
 func (k Key) Parse(plain any) (reflect.Value, error) {
 	v := reflect.New(k.Type).Elem()
-	if err := assign(v, plain); err != nil {
+	if err := k.conv.assign(v, plain); err != nil {
 		return reflect.Value{}, err
 	}
 	if k.oneOf != nil {
@@ -97,6 +100,7 @@ type Schema struct {
 	byPath map[string]int
 	// groups holds every struct path, so files can nest below them.
 	groups map[string]bool
+	conv   converters
 }
 
 // Keys returns the keys in declaration order.
@@ -183,8 +187,8 @@ func setPath(tree map[string]any, path string, v any) {
 	tree[keys[len(keys)-1]] = v
 }
 
-func newSchema(fields []Key) *Schema {
-	s := &Schema{fields, make(map[string]int, len(fields)), map[string]bool{}}
+func newSchema(fields []Key, conv converters) *Schema {
+	s := &Schema{fields, make(map[string]int, len(fields)), map[string]bool{}, conv}
 	for i, f := range fields {
 		s.byPath[f.Path] = i
 		for p := f.Path; ; {
@@ -201,11 +205,14 @@ func newSchema(fields []Key) *Schema {
 
 // buildSchema walks typ, which must be a struct, applies the definitions, and reads
 // the defaults from dflt, which may be invalid for none.
-func buildSchema(typ reflect.Type, dflt reflect.Value, defs []Def) (*Schema, error) {
+func buildSchema(typ reflect.Type, dflt reflect.Value, defs []Def, conv converters) (*Schema, error) {
 	if typ.Kind() != reflect.Struct {
 		return nil, fmt.Errorf("cfg: config type %v is not a struct", typ)
 	}
-	w := walker{defTable{}, map[*def]bool{}, nil, nil}
+	if err := conv.check(); err != nil {
+		return nil, err
+	}
+	w := walker{defTable{}, map[*def]bool{}, conv, nil, nil}
 	if err := w.defs.add(defs); err != nil {
 		return nil, err
 	}
@@ -225,7 +232,7 @@ func buildSchema(typ reflect.Type, dflt reflect.Value, defs []Def) (*Schema, err
 			if !ok || fv.IsZero() {
 				continue
 			}
-			dflt, err := toPlain(fv)
+			dflt, err := conv.toPlain(fv)
 			if err != nil {
 				return nil, fmt.Errorf("cfg: default of %s: %w", w.out[i].Path, err)
 			}
@@ -235,12 +242,13 @@ func buildSchema(typ reflect.Type, dflt reflect.Value, defs []Def) (*Schema, err
 	if err := checkUnique(w.out); err != nil {
 		return nil, err
 	}
-	return newSchema(w.out), nil
+	return newSchema(w.out, conv), nil
 }
 
 type walker struct {
 	defs defTable
 	used map[*def]bool
+	conv converters
 	// frames are the structs around the current field, outermost first.
 	frames []frame
 	out    []Key
@@ -293,15 +301,10 @@ func (w *walker) walk(typ reflect.Type, prefix string, index []int) error {
 		if skip {
 			continue
 		}
-		for _, d := range defs {
-			if d.err != nil {
-				return fmt.Errorf("cfg: field %v.%s: %w", typ, sf.Name, d.err)
-			}
-		}
 		if strings.Contains(t.name, ".") {
 			return fmt.Errorf("cfg: field %v.%s: name %q holds a dot", typ, sf.Name, t.name)
 		}
-		if isGroup(sf.Type) {
+		if w.conv.isGroup(sf.Type) {
 			if t.opts || slices.ContainsFunc(defs, func(d *def) bool { return d.leafOnly }) {
 				return fmt.Errorf("cfg: field %v.%s: struct fields take only a name", typ, sf.Name)
 			}
@@ -321,13 +324,15 @@ func (w *walker) walk(typ reflect.Type, prefix string, index []int) error {
 			}
 			continue
 		}
-		if err := checkLeaf(sf.Type); err != nil {
+		if err := w.conv.checkLeaf(sf.Type); err != nil {
 			return fmt.Errorf("cfg: field %v.%s: %w", typ, sf.Name, err)
 		}
 		path := prefix + t.nameOr(sf.Name)
-		f := Key{path, t.usage, t.secret, t.required, sf.Type, nil, nil, sf.Tag, idx, nil, nil, nil}
+		f := Key{path, t.usage, t.secret, t.required, sf.Type, nil, nil, sf.Tag, idx, nil, nil, nil, w.conv}
 		for _, d := range defs {
-			d.apply(&f)
+			if err := d.apply(&f); err != nil {
+				return fmt.Errorf("cfg: field %v.%s: %w", typ, sf.Name, err)
+			}
 		}
 		w.out = append(w.out, f)
 	}
@@ -355,22 +360,19 @@ var (
 )
 
 // isGroup reports whether t is walked into rather than set as one value.
-func isGroup(t reflect.Type) bool {
+func (c converters) isGroup(t reflect.Type) bool {
+	if _, ok := c[t]; ok {
+		return false
+	}
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return t.Kind() == reflect.Struct && !isText(t)
+	return t.Kind() == reflect.Struct && !c.isText(t)
 }
 
-// isText reports whether t sets itself, as a Scanner or from text.
-func isText(t reflect.Type) bool {
-	p := reflect.PointerTo(t)
-	return p.Implements(scannerType) || p.Implements(textUnmarshaler)
-}
-
-// checkLeaf reports a field type the converter cannot set.
-func checkLeaf(t reflect.Type) error {
-	if isText(t) || t == durationType {
+// checkLeaf reports a field type no conversion can set.
+func (c converters) checkLeaf(t reflect.Type) error {
+	if c.isText(t) || t == durationType {
 		return nil
 	}
 	switch t.Kind() {
@@ -383,12 +385,12 @@ func checkLeaf(t reflect.Type) error {
 		}
 		return nil
 	case reflect.Pointer, reflect.Slice:
-		return checkLeaf(t.Elem())
+		return c.checkLeaf(t.Elem())
 	case reflect.Map:
 		if t.Key().Kind() != reflect.String {
 			break
 		}
-		return checkLeaf(t.Elem())
+		return c.checkLeaf(t.Elem())
 	}
 	return fmt.Errorf("unsupported type %v", t)
 }
